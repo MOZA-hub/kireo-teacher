@@ -44,6 +44,7 @@
     <label for="item">هيفتح إيه؟</label>
     <select id="item"></select>
     <button id="gen">طلّع الكود</button>
+    <button id="genOld" style="background:#efe9e4;color:#4d3533;margin-top:8px">كود قديم (بدون نت · يشتغل أكتر من مرة)</button>
     <p class="err" id="genErr" hidden></p>
     <div id="out"></div>
     <p class="note" id="hint"></p>
@@ -53,11 +54,12 @@
   <p class="foot">MOZA2027 · أداة المعلم</p>
 </main>
 <script>
-var PAYLOAD = {"v":1,"it":310000,"salt":"TbUA1+pLvzOsz8ZLzT5CDg==","iv":"V1g6UTwz3ILQxp95","ct":"C+Bd1cjUiw+El9QiFqBxQZQ6M1j9SMUqwSOjksBO23nJ4B3T5Q+bkNpi68XO9WVGZ0Q="};
+var PAYLOAD = {"v":1,"it":310000,"salt":"MBnln/khI50irOKUgCBJyA==","iv":"LMod+9RADeNfpERQ","ct":"XZ/ax7IztFVU4m7kK8ExojOv5lVQtyJEXRzaJvxiRgUIEZHepRNsxpta4+hoiCQqluFapaHekVyL5BMVi4G3TQ/dCQ=="};
 var COUNT = { g10: 42, bac: 54 };
 var NAMES = { g10: 'أولى ثانوي', bac: 'بكالوريا' };
 var ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-var SECRET = null;
+var SECRET = null, Q1S = null;
+var API = 'https://kireo-codes.moza-moza11222.workers.dev';
 function $(id) { return document.getElementById(id); }
 function b64d(s) { var b = atob(s), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
 function digits(s) { return String(s == null ? '' : s).replace(/\D/g, ''); }
@@ -69,6 +71,22 @@ function makeCode(phone, key) {
     for (var i = 0; i < 4; i++) { out += ALPHA[h % ALPHA.length]; h = Math.floor(h / ALPHA.length) + 7; }
   }
   return 'QR-' + out.slice(0, 4) + '-' + out.slice(4, 8);
+}
+function mkQ(sec, phone, item, s) {
+  var d = digits(phone).slice(-9), out = '';
+  for (var round = 0; round < 2; round++) {
+    var h = hash32(sec + '|' + d + '|' + ('q1:' + item + ':' + s) + '|' + round + '|' + (round ? 'x9' : 'k3'));
+    for (var i = 0; i < 4; i++) { out += ALPHA[h % ALPHA.length]; h = Math.floor(h / ALPHA.length) + 7; }
+  }
+  return 'Q1-' + out.slice(0, 4) + '-' + out.slice(4, 8);
+}
+function itemKey(v) { if (v === 'all') return 'all'; var p = v.split(':'); return 'ch' + p[1] + '-' + p[2]; }
+function itemName(v) { if (v === 'all') return 'الباقة الكاملة'; var p = v.split(':'); return (NAMES[p[1]] || '') + ' — الفصل ' + p[2]; }
+async function nextSerial(phone, item) {
+  var r = await fetch(API + '/next?phone=' + encodeURIComponent(phone) + '&item=' + encodeURIComponent(item), { cache: 'no-store' });
+  var d = await r.json();
+  if (!d.ok) throw new Error(d.error || 'bad');
+  return d.serial;
 }
 function buildOptions() {
   var html = '<option value="all">الباقة الكاملة (كل الفصول) — 120ج</option>';
@@ -84,7 +102,8 @@ async function unlock(pw) {
   var base = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveKey']);
   var key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64d(PAYLOAD.salt), iterations: PAYLOAD.it, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
   var pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(PAYLOAD.iv) }, key, b64d(PAYLOAD.ct));
-  SECRET = JSON.parse(new TextDecoder().decode(pt)).s;
+  var o = JSON.parse(new TextDecoder().decode(pt));
+  SECRET = o.s; Q1S = o.q1 || null;
 }
 $('savePw').addEventListener('click', async function () {
   var v = $('pw').value.trim(), e = $('loginErr');
@@ -95,25 +114,45 @@ $('savePw').addEventListener('click', async function () {
     await unlock(v);
     $('loginCard').hidden = true;
     $('genCard').hidden = false;
-    $('hint').textContent = 'الكود بيشتغل على رقم التليفون ده بس، ويفتح الحاجة اللي اخترتها. الطالب بيكتبه في شاشة التفعيل جوه التطبيق.';
+    $('hint').textContent = 'الكود بيشتغل على رقم التليفون ده بس، ويفتح الحاجة اللي اخترتها، ومرة واحدة بس. الطالب بيكتبه في شاشة التفعيل جوه التطبيق.';
   } catch (err) {
     e.hidden = false;
     e.textContent = 'الباسورد غلط.';
   }
   this.disabled = false; this.textContent = 'دخول';
 });
-$('gen').addEventListener('click', function () {
+$('gen').addEventListener('click', async function () {
+  var phone = digits($('phone').value), e = $('genErr');
+  if (phone.length < 10) { e.hidden = false; e.textContent = 'رقم التليفون ناقص.'; return; }
+  if (!Q1S) { e.hidden = false; e.textContent = 'الأداة مقفولة. اكتب الباسورد.'; return; }
+  e.hidden = true;
+  var btn = this, old = btn.textContent;
+  btn.disabled = true; btn.textContent = 'بيجيب الكود...';
+  try {
+    var item = itemKey($('item').value);
+    var s = await nextSerial(phone, item);
+    var code = mkQ(Q1S, phone, item, s);
+    $('out').innerHTML = '<div class="code">' + code + '</div><p class="note">' + itemName($('item').value) + ' · رقم ' + phone + '</p>' +
+      '<p class="note">كود مرة واحدة بس. لو الطالب استخدمه أو ضيّعه بعد ما استخدمه، دوس «طلّع الكود» تاني وهيطلع كود جديد.</p>';
+  } catch (err) {
+    e.hidden = false;
+    e.textContent = 'مفيش اتصال بالسيرفر، فمش قادر أطلّع كود مرة واحدة دلوقتي. جرّب تاني، أو استخدم «كود قديم» من الزرار اللي تحت.';
+  }
+  btn.disabled = false; btn.textContent = old;
+});
+$('genOld').addEventListener('click', function () {
   var phone = digits($('phone').value), e = $('genErr');
   if (phone.length < 10) { e.hidden = false; e.textContent = 'رقم التليفون ناقص.'; return; }
   if (!SECRET) { e.hidden = false; e.textContent = 'الأداة مقفولة. اكتب الباسورد.'; return; }
   e.hidden = true;
-  var v = $('item').value, what, code;
-  if (v === 'all') { code = makeCode(phone, 'all'); what = 'الباقة الكاملة'; }
-  else { var p = v.split(':'), yr = p[1], n = p[2]; code = makeCode(phone, 'ch' + yr + '-' + n); what = (NAMES[yr] || '') + ' — الفصل ' + n; }
-  $('out').innerHTML = '<div class="code">' + code + '</div><p class="note">' + what + ' · رقم ' + phone + '</p>';
+  var v = $('item').value, what = itemName(v), code;
+  if (v === 'all') { code = makeCode(phone, 'all'); }
+  else { var p = v.split(':'); code = makeCode(phone, 'ch' + p[1] + '-' + p[2]); }
+  $('out').innerHTML = '<div class="code">' + code + '</div><p class="note">' + what + ' · رقم ' + phone + '</p>' +
+    '<p class="note">كود قديم — بيشتغل أكتر من مرة ومش بيتقفل بعد الاستخدام.</p>';
 });
 $('forget').addEventListener('click', function () {
-  SECRET = null; $('genCard').hidden = true; $('loginCard').hidden = false; $('pw').value = ''; $('out').innerHTML = '';
+  SECRET = null; Q1S = null; $('genCard').hidden = true; $('loginCard').hidden = false; $('pw').value = ''; $('out').innerHTML = '';
 });
 buildOptions();
 </script>
