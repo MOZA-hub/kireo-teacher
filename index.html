@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>أداة المعلم — أكواد MOZA2027</title>
+<meta name="robots" content="noindex, nofollow">
+<style>
+  :root { --brown:#4d3533; --teal:#73a89a; --bg:#fdfcfb; --line:#e7e1dd; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--brown); font-family:"Segoe UI",Tahoma,Arial,sans-serif; }
+  main { max-width:520px; margin:0 auto; padding:24px 18px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  .sub { margin:0 0 20px; color:#8a7a76; font-size:14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:14px; }
+  label { display:block; font-size:14px; margin:0 0 6px; }
+  input, select { width:100%; padding:12px; font-size:16px; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--brown); margin-bottom:14px; }
+  input[dir=ltr] { text-align:left; }
+  button { width:100%; padding:14px; font-size:16px; border:0; border-radius:10px; background:var(--brown); color:#fff; }
+  button:disabled { opacity:.6; }
+  button.ghost { background:#fff; color:var(--brown); border:1px solid var(--line); }
+  .err { color:#b3261e; font-size:14px; margin:10px 0 0; }
+  .code { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:24px; letter-spacing:1px; direction:ltr; text-align:center; background:#f4f1ef; border-radius:10px; padding:16px; margin-top:14px; }
+  .note { font-size:13px; color:#8a7a76; margin:10px 0 0; line-height:1.6; }
+  .foot { font-size:12px; color:#a99b97; text-align:center; margin-top:22px; }
+  .forget { margin-top:14px; background:none; color:#8a7a76; text-decoration:underline; font-size:13px; padding:0; width:auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>أداة المعلم</h1>
+  <p class="sub">توليد أكواد فتح تطبيق MOZA2027</p>
+
+  <section class="card" id="loginCard">
+    <label for="pw">باسورد الأداة</label>
+    <input id="pw" type="password" autocomplete="current-password" dir="ltr">
+    <button id="savePw">دخول</button>
+    <p class="err" id="loginErr" hidden></p>
+  </section>
+
+  <section class="card" id="genCard" hidden>
+    <label for="phone">رقم تليفون الطالب</label>
+    <input id="phone" inputmode="tel" placeholder="01xxxxxxxxx" dir="ltr">
+    <label for="item">هيفتح إيه؟</label>
+    <select id="item"></select>
+    <button id="gen">طلّع الكود</button>
+    <p class="err" id="genErr" hidden></p>
+    <div id="out"></div>
+    <p class="note" id="hint"></p>
+    <button class="forget" id="forget">انسى الباسورد على الجهاز ده</button>
+  </section>
+
+  <p class="foot">MOZA2027 · أداة المعلم</p>
+</main>
+<script>
+(function () {
+  'use strict';
+  var API = 'https://kireo-codes.moza-moza11222.workers.dev';
+  var COUNT = { g10: 42, bac: 54 };
+  var NAMES = { g10: 'أولى ثانوي', bac: 'بكالوريا' };
+  var KEY = 'kireo.teacher.pw';
+  var $ = function (id) { return document.getElementById(id); };
+
+  function buildOptions() {
+    var sel = $('item');
+    var html = '<option value="all">الباقة الكاملة (كل الفصول) — 120ج</option>';
+    Object.keys(COUNT).forEach(function (y) {
+      html += '<optgroup label="' + NAMES[y] + '">';
+      for (var n = 1; n <= COUNT[y]; n++) {
+        html += '<option value="ch:' + y + ':' + n + '">' + NAMES[y] + ' — الفصل ' + n + '</option>';
+      }
+      html += '</optgroup>';
+    });
+    sel.innerHTML = html;
+  }
+
+  function showGen() {
+    $('loginCard').hidden = true;
+    $('genCard').hidden = false;
+    $('hint').textContent = 'الكود بيشتغل على رقم التليفون ده بس، ويفتح الحاجة اللي اخترتها. الطالب بيكتبه في شاشة التفعيل جوه التطبيق.';
+  }
+
+  function stored() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+
+  function ask(code, cb) {
+    var btn = $('gen');
+    btn.disabled = true;
+    btn.textContent = 'بيحسب...';
+    fetch(API + '/generate', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: stored(), phone: $('phone').value, item: code })
+    }).then(function (r) {
+      return r.json().then(function (d) { return { status: r.status, body: d }; });
+    }).then(function (res) {
+      btn.disabled = false;
+      btn.textContent = 'طلّع الكود';
+      cb(null, res);
+    }).catch(function (e) {
+      btn.disabled = false;
+      btn.textContent = 'طلّع الكود';
+      cb(e || new Error('net'), null);
+    });
+  }
+
+  function fail(msg) {
+    var e = $('genErr');
+    e.hidden = false;
+    e.textContent = msg;
+    $('out').innerHTML = '';
+  }
+
+  $('savePw').addEventListener('click', function () {
+    var v = $('pw').value.trim();
+    var e = $('loginErr');
+    if (!v) { e.hidden = false; e.textContent = 'اكتب الباسورد.'; return; }
+    e.hidden = true;
+    try { localStorage.setItem(KEY, v); } catch (err) {}
+    showGen();
+  });
+
+  $('gen').addEventListener('click', function () {
+    var phone = $('phone').value.replace(/\D/g, '');
+    if (phone.length < 10) { fail('رقم التليفون ناقص.'); return; }
+    $('genErr').hidden = true;
+    ask($('item').value, function (err, res) {
+      if (err) { fail('مش قادرين نوصل للسيرفر. جرّب تاني.'); return; }
+      if (res.status === 401) {
+        try { localStorage.removeItem(KEY); } catch (e) {}
+        $('genCard').hidden = true;
+        $('loginCard').hidden = false;
+        var le = $('loginErr');
+        le.hidden = false;
+        le.textContent = 'الباسورد غلط. اكتبه تاني.';
+        return;
+      }
+      if (!res.body || !res.body.ok) { fail('مش قادرين نطلّع الكود. اتأكد من الرقم ومن الاختيار.'); return; }
+      var what = res.body.kind === 'chapter'
+        ? (NAMES[res.body.year] || '') + ' — الفصل ' + res.body.chapter
+        : 'الباقة الكاملة';
+      $('out').innerHTML = '<div class="code">' + res.body.code + '</div>' +
+        '<p class="note">' + what + ' · رقم ' + phone + '</p>';
+    });
+  });
+
+  $('forget').addEventListener('click', function () {
+    try { localStorage.removeItem(KEY); } catch (e) {}
+    $('genCard').hidden = true;
+    $('loginCard').hidden = false;
+    $('pw').value = '';
+    $('out').innerHTML = '';
+  });
+
+  buildOptions();
+  if (stored()) showGen();
+})();
+</script>
+</body>
+</html>
