@@ -53,107 +53,69 @@
   <p class="foot">MOZA2027 · أداة المعلم</p>
 </main>
 <script>
-(function () {
-  'use strict';
-  var API = 'https://kireo-codes.moza-moza11222.workers.dev';
-  var COUNT = { g10: 42, bac: 54 };
-  var NAMES = { g10: 'أولى ثانوي', bac: 'بكالوريا' };
-  var KEY = 'kireo.teacher.pw';
-  var $ = function (id) { return document.getElementById(id); };
-
-  function buildOptions() {
-    var sel = $('item');
-    var html = '<option value="all">الباقة الكاملة (كل الفصول) — 120ج</option>';
-    Object.keys(COUNT).forEach(function (y) {
-      html += '<optgroup label="' + NAMES[y] + '">';
-      for (var n = 1; n <= COUNT[y]; n++) {
-        html += '<option value="ch:' + y + ':' + n + '">' + NAMES[y] + ' — الفصل ' + n + '</option>';
-      }
-      html += '</optgroup>';
-    });
-    sel.innerHTML = html;
+var PAYLOAD = {"v": 1, "it": 310000, "salt": "esVhZcZk7Stui4cJ39LUXg==", "iv": "lRINV0dL5k8kM+Wi", "ct": "XAZAXGAFFxO2r14rbk8VZE0TYCzQULqFuWN6C0tgD+G/SOw="};
+var COUNT = { g10: 42, bac: 54 };
+var NAMES = { g10: 'أولى ثانوي', bac: 'بكالوريا' };
+var ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+var SECRET = null;
+function $(id) { return document.getElementById(id); }
+function b64d(s) { var b = atob(s), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+function digits(s) { return String(s == null ? '' : s).replace(/\D/g, ''); }
+function hash32(str) { var h = 2166136261; for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h >>> 0; }
+function makeCode(phone, key) {
+  var d = digits(phone).slice(-9), out = '';
+  for (var round = 0; round < 2; round++) {
+    var h = hash32(SECRET + '|' + d + '|' + (key || 'all') + '|' + round + '|' + (round ? 'x9' : 'k3'));
+    for (var i = 0; i < 4; i++) { out += ALPHA[h % ALPHA.length]; h = Math.floor(h / ALPHA.length) + 7; }
   }
-
-  function showGen() {
+  return 'QR-' + out.slice(0, 4) + '-' + out.slice(4, 8);
+}
+function buildOptions() {
+  var html = '<option value="all">الباقة الكاملة (كل الفصول) — 120ج</option>';
+  Object.keys(COUNT).forEach(function (y) {
+    html += '<optgroup label="' + NAMES[y] + '">';
+    for (var n = 1; n <= COUNT[y]; n++) html += '<option value="ch:' + y + ':' + n + '">' + NAMES[y] + ' — الفصل ' + n + '</option>';
+    html += '</optgroup>';
+  });
+  $('item').innerHTML = html;
+}
+async function unlock(pw) {
+  var enc = new TextEncoder();
+  var base = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveKey']);
+  var key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64d(PAYLOAD.salt), iterations: PAYLOAD.it, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  var pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64d(PAYLOAD.iv) }, key, b64d(PAYLOAD.ct));
+  SECRET = JSON.parse(new TextDecoder().decode(pt)).s;
+}
+$('savePw').addEventListener('click', async function () {
+  var v = $('pw').value.trim(), e = $('loginErr');
+  if (!v) { e.hidden = false; e.textContent = 'اكتب الباسورد.'; return; }
+  e.hidden = true;
+  this.disabled = true; this.textContent = 'بيفتح...';
+  try {
+    await unlock(v);
     $('loginCard').hidden = true;
     $('genCard').hidden = false;
     $('hint').textContent = 'الكود بيشتغل على رقم التليفون ده بس، ويفتح الحاجة اللي اخترتها. الطالب بيكتبه في شاشة التفعيل جوه التطبيق.';
-  }
-
-  function stored() { try { return localStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
-
-  function ask(code, cb) {
-    var btn = $('gen');
-    btn.disabled = true;
-    btn.textContent = 'بيحسب...';
-    fetch(API + '/generate', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ password: stored(), phone: $('phone').value, item: code })
-    }).then(function (r) {
-      return r.json().then(function (d) { return { status: r.status, body: d }; });
-    }).then(function (res) {
-      btn.disabled = false;
-      btn.textContent = 'طلّع الكود';
-      cb(null, res);
-    }).catch(function (e) {
-      btn.disabled = false;
-      btn.textContent = 'طلّع الكود';
-      cb(e || new Error('net'), null);
-    });
-  }
-
-  function fail(msg) {
-    var e = $('genErr');
+  } catch (err) {
     e.hidden = false;
-    e.textContent = msg;
-    $('out').innerHTML = '';
+    e.textContent = 'الباسورد غلط.';
   }
-
-  $('savePw').addEventListener('click', function () {
-    var v = $('pw').value.trim();
-    var e = $('loginErr');
-    if (!v) { e.hidden = false; e.textContent = 'اكتب الباسورد.'; return; }
-    e.hidden = true;
-    try { localStorage.setItem(KEY, v); } catch (err) {}
-    showGen();
-  });
-
-  $('gen').addEventListener('click', function () {
-    var phone = $('phone').value.replace(/\D/g, '');
-    if (phone.length < 10) { fail('رقم التليفون ناقص.'); return; }
-    $('genErr').hidden = true;
-    ask($('item').value, function (err, res) {
-      if (err) { fail('مش قادرين نوصل للسيرفر. جرّب تاني.'); return; }
-      if (res.status === 401) {
-        try { localStorage.removeItem(KEY); } catch (e) {}
-        $('genCard').hidden = true;
-        $('loginCard').hidden = false;
-        var le = $('loginErr');
-        le.hidden = false;
-        le.textContent = 'الباسورد غلط. اكتبه تاني.';
-        return;
-      }
-      if (!res.body || !res.body.ok) { fail('مش قادرين نطلّع الكود. اتأكد من الرقم ومن الاختيار.'); return; }
-      var what = res.body.kind === 'chapter'
-        ? (NAMES[res.body.year] || '') + ' — الفصل ' + res.body.chapter
-        : 'الباقة الكاملة';
-      $('out').innerHTML = '<div class="code">' + res.body.code + '</div>' +
-        '<p class="note">' + what + ' · رقم ' + phone + '</p>';
-    });
-  });
-
-  $('forget').addEventListener('click', function () {
-    try { localStorage.removeItem(KEY); } catch (e) {}
-    $('genCard').hidden = true;
-    $('loginCard').hidden = false;
-    $('pw').value = '';
-    $('out').innerHTML = '';
-  });
-
-  buildOptions();
-  if (stored()) showGen();
-})();
+  this.disabled = false; this.textContent = 'دخول';
+});
+$('gen').addEventListener('click', function () {
+  var phone = digits($('phone').value), e = $('genErr');
+  if (phone.length < 10) { e.hidden = false; e.textContent = 'رقم التليفون ناقص.'; return; }
+  if (!SECRET) { e.hidden = false; e.textContent = 'الأداة مقفولة. اكتب الباسورد.'; return; }
+  e.hidden = true;
+  var v = $('item').value, what, code;
+  if (v === 'all') { code = makeCode(phone, 'all'); what = 'الباقة الكاملة'; }
+  else { var p = v.split(':'), yr = p[1], n = p[2]; code = makeCode(phone, 'ch' + yr + '-' + n); what = (NAMES[yr] || '') + ' — الفصل ' + n; }
+  $('out').innerHTML = '<div class="code">' + code + '</div><p class="note">' + what + ' · رقم ' + phone + '</p>';
+});
+$('forget').addEventListener('click', function () {
+  SECRET = null; $('genCard').hidden = true; $('loginCard').hidden = false; $('pw').value = ''; $('out').innerHTML = '';
+});
+buildOptions();
 </script>
 </body>
 </html>
