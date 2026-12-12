@@ -51,10 +51,19 @@
     <button class="forget" id="forget">انسى الباسورد على الجهاز ده</button>
   </section>
 
-  <p class="foot">MOZA2027 · أداة المعلم · نسخة 2026-12-12 ب</p>
+  <p class="foot">MOZA2027 · أداة المعلم · <span id="ver">بيتحمّل…</span></p>
 </main>
 <script>
-var PAYLOAD = {"v":1,"it":310000,"salt":"5O3az+aeF6+PiH3kHAygHA==","iv":"384GCGC8EvTh5tHV","ct":"vN228bdB8YWT/Q8qahYBzwNz2JA2Vip0btWHPGOpXWBcQ3dkPMQ/OEqLtjOFkPgnw3Euk8ZtL2xGHPGTZiJDwsA8eQ=="};
+var PAYLOAD = null, VER = '';
+async function loadPayload() {
+  var r = await fetch('payload.json?t=' + Date.now(), { cache: 'no-store' });
+  if (!r.ok) throw new Error('payload');
+  PAYLOAD = await r.json();
+  VER = PAYLOAD.ver || '';
+  var el = document.getElementById('ver');
+  if (el) el.textContent = 'نسخة ' + (VER || '—');
+  return PAYLOAD;
+}
 var COUNT = { g10: 42, bac: 54 };
 var NAMES = { g10: 'أولى ثانوي', bac: 'بكالوريا' };
 var ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -98,6 +107,7 @@ function buildOptions() {
   $('item').innerHTML = html;
 }
 async function unlock(pw) {
+  if (!PAYLOAD) { await loadPayload(); }
   var enc = new TextEncoder();
   var base = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveKey']);
   var key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64d(PAYLOAD.salt), iterations: PAYLOAD.it, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
@@ -117,7 +127,9 @@ $('savePw').addEventListener('click', async function () {
     $('hint').textContent = 'الكود بيشتغل على رقم التليفون ده بس، ويفتح الحاجة اللي اخترتها، ومرة واحدة بس. الطالب بيكتبه في شاشة التفعيل جوه التطبيق.';
   } catch (err) {
     e.hidden = false;
-    e.textContent = 'الباسورد غلط.';
+    e.textContent = (err && err.message === 'payload')
+      ? 'مش قادر أحمّل نسخة الصفحة. اتأكد إن فيه نت واعمل refresh.'
+      : ('الباسورد غلط. لو متأكد إنه صح، اعمل refresh للصفحة (النسخة اللي عندك: ' + (VER || 'مش معروفة') + ').');
   }
   this.disabled = false; this.textContent = 'دخول';
 });
@@ -155,6 +167,7 @@ $('forget').addEventListener('click', function () {
   SECRET = null; Q1S = null; $('genCard').hidden = true; $('loginCard').hidden = false; $('pw').value = ''; $('out').innerHTML = '';
 });
 buildOptions();
+loadPayload().catch(function () { var el = document.getElementById('ver'); if (el) el.textContent = 'نسخة مش معروفة — اعمل refresh'; });
 </script>
 </body>
 </html>
